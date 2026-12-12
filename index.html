@@ -437,7 +437,7 @@ dialog::backdrop{background:rgba(4,6,16,.62);backdrop-filter:blur(4px)}
 </dialog>
 <div id="toast" role="status"></div>
 
-<script>window.STANDALONE=true;window.EMBED={"stamp": "2026-12-12T19:19:06"};</script>
+<script>window.STANDALONE=true;window.EMBED={"stamp": "2026-12-12T19:33:14"};</script>
 <script>
 const standalone = !!window.STANDALONE;    // version téléphone : tout est dans le fichier, aucun serveur
 const KEY = "videotheque.v1", CKEY = "videotheque.cats.v1";
@@ -785,6 +785,33 @@ function balise(html, noms) {
   }
   return "";
 }
+// Toutes les images possibles d'une page, dans l'ordre de probabilité
+function candidats(html, base) {
+  const vus = new Set(), out = [];
+  const aj = x => {
+    if (!x) return;
+    x = x.replace(/&amp;/g, "&").trim();
+    let abs = "";
+    try { abs = new URL(x, base).href; } catch (e) { return; }
+    if (!/^https?:\/\//.test(abs) || vus.has(abs)) return;
+    vus.add(abs); out.push(abs);
+  };
+  aj(balise(html, ["og:image", "og:image:url", "twitter:image", "twitter:image:src"]));
+  const li = html.match(/<link[^>]+rel=["']image_src["'][^>]+href=["']([^"']+)["']/i) || html.match(/<link[^>]+href=["']([^"']+)["'][^>]+rel=["']image_src["']/i);
+  if (li) aj(li[1]);
+  const it = html.match(/<meta[^>]+itemprop=["']image["'][^>]+content=["']([^"']+)["']/i);
+  if (it) aj(it[1]);
+  // Données structurées (JSON-LD) : "image" ou "thumbnailUrl"
+  for (const m of html.matchAll(/"(?:thumbnailUrl|thumbnail)"\s*:\s*"(https?:\/\/[^"]+)"/gi)) aj(m[1]);
+  for (const m of html.matchAll(/"image"\s*:\s*"(https?:\/\/[^"]+\.(?:jpe?g|png|webp|gif)[^"]*)"/gi)) aj(m[1]);
+  // Certains sites cachent la vignette dans leur script (flashvars, config…)
+  for (const m of html.matchAll(/https?:\/\/[^"'\\\s<>]+?\.(?:jpg|jpeg|png|webp)[^"'\\\s<>]*/gi)) {
+    if (/logo|favicon|avatar|sprite|placeholder|blank|icon/i.test(m[0])) continue;
+    aj(m[0]);
+    if (out.length >= 8) break;
+  }
+  return out.slice(0, 8);
+}
 async function metaWeb(u) {
   // 1. YouTube, Vimeo et Dailymotion ont une adresse d'image directe : aucun intermédiaire
   const yt = idYouTube(u);
@@ -801,23 +828,21 @@ async function metaWeb(u) {
     } catch (e) {}
   }
   // 2. Autres sites : on lit la page (balises og:image / og:title) via un service public
-  let best = { thumb: "", title: "", desc: "" };
+  let titre = "", desc = "";
   for (const l of LECTEURS) {
     try {
-      const c = new AbortController(), to = setTimeout(() => c.abort(), 20000);
+      const c = new AbortController(), to = setTimeout(() => c.abort(), 15000);
       const r = await fetch(l.url(u), { signal: c.signal, headers: l.headers || {} });
       clearTimeout(to);
       if (!r.ok) continue;
       const html = (await r.text()).slice(0, 500000);
-      const thumb = balise(html, ["og:image", "twitter:image"]);
-      let abs = "";
-      try { abs = thumb ? new URL(thumb, u).href : ""; } catch (e) {}
-      const res = { thumb: abs, title: balise(html, ["og:title", "twitter:title"]), desc: balise(html, ["og:description", "description"]) };
-      if (res.thumb) return res;
-      if (!best.title && res.title) best = res;
+      if (!titre) titre = balise(html, ["og:title", "twitter:title"]);
+      if (!desc) desc = balise(html, ["og:description", "description"]);
+      // On ne garde que une image qui se charge vraiment (certaines bloquent le affichage)
+      for (const c of candidats(html, u)) if (await imgOk(c)) return { thumb: c, title: titre, desc: desc };
     } catch (e) {}
   }
-  return best;
+  return { thumb: "", title: titre, desc: desc };
 }
 
 async function recupererMeta(it, notify, force){
@@ -1112,8 +1137,8 @@ function frameDe(src){
   });
 }
 async function rattraper(){
-  const todo = items.filter(i => !isImg(i.thumb) && !i.custom && Date.now() - (i.triedAt || 0) > 12 * 3600e3);
-  for (const i of todo) await recupererMeta(i);
+  const todo = items.filter(i => !isImg(i.thumb) && !i.custom && Date.now() - (i.triedAt || 0) > 30 * 60e3);
+  for (let k = 0; k < todo.length; k += 3) await Promise.all(todo.slice(k, k + 3).map(i => recupererMeta(i)));
 }
 
 $("gsave").onclick = async () => {
@@ -1456,6 +1481,7 @@ async function demarrer(){
   if (serverOK) setTimeout(rattraper, 10000);
 }
 demarrer();
+if (standalone) setTimeout(() => { rattraper().catch(() => {}); }, 5000);
 </script>
 </body>
 </html>
