@@ -332,6 +332,8 @@ dialog::backdrop{background:rgba(4,6,16,.62);backdrop-filter:blur(4px)}
 .standalone .foot{display:block}
 .standalone .ssites,.standalone #rsites,.standalone #phoneb,.standalone .etat{display:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* Onglet Notes retiré à la demande */
+#tabN,#secN{display:none!important}
 </style>
 </head>
 <body>
@@ -435,7 +437,7 @@ dialog::backdrop{background:rgba(4,6,16,.62);backdrop-filter:blur(4px)}
 </dialog>
 <div id="toast" role="status"></div>
 
-<script>window.STANDALONE=true;window.EMBED={"stamp": "2026-12-12T18:35:11"};</script>
+<script>window.STANDALONE=true;window.EMBED={"stamp": "2026-12-12T19:00:43"};</script>
 <script>
 const standalone = !!window.STANDALONE;    // version téléphone : tout est dans le fichier, aucun serveur
 const KEY = "videotheque.v1", CKEY = "videotheque.cats.v1";
@@ -938,7 +940,7 @@ Object.assign(I, {
   search: ico('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>')
 });
 $("tcI").innerHTML = I.film; $("tnI").innerHTML = I.note; $("tsI").innerHTML = I.star; $("trI").innerHTML = I.search;
-let onglet = load("videotheque.onglet", "col"), editing = null;
+let onglet = load("videotheque.onglet", "col"), editing = null; if (onglet === "notes") onglet = "col";
 const COLORS = ["", "#f5b74f", "#ff7a90", "#52d6a0", "#5aa9ff", "#a78bfa"];
 function majOnglet(){
   $("secC").hidden = onglet !== "col"; $("secN").hidden = onglet !== "notes"; $("secS").hidden = onglet !== "stars"; $("secR").hidden = onglet !== "rech"; $("catwrap").hidden = onglet !== "col";
