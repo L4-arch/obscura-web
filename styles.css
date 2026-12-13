@@ -216,6 +216,12 @@ textarea.input { resize: vertical; min-height: 70px; }
 
 .side-manage { margin-top: auto; }
 
+/* ---- Synchronisation GitHub ---- */
+.side-sync { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.side-status { margin: 0; font-size: 0.78rem; line-height: 1.35; color: var(--dim); word-break: break-word; }
+.side-status.ok { color: var(--ok); }
+.side-status.err { color: var(--danger); }
+
 #mobileNavBtn {
   display: none;
   position: fixed;

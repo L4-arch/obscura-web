@@ -4,6 +4,9 @@
   const STORAGE_KEY = 'videotheque.items.v1';
   const CATEGORIES_KEY = 'videotheque.categories.v1';
   const STARS_KEY = 'videotheque.stars.v1';
+  const PUBLISH_KEY = 'videotheque.editeLe.v1';   // date de la dernière modification locale
+  const TOKEN_KEY = 'videotheque.github.jeton';   // jeton GitHub (reste dans ce navigateur)
+  const REPO = 'L4-arch/obscura-web';
 
   let items = loadItemsLocal();
   let categories = loadCategoriesLocal();
@@ -87,6 +90,10 @@
   const categoryList = $('categoryList');
   const manageCategoriesBtn = $('manageCategoriesBtn');
 
+  // Publication GitHub (synchronisation entre appareils)
+  const publishBtn = $('publishBtn');
+  const publishStatus = $('publishStatus');
+
   // Star dialog/profile
   const starDialog = $('starDialog');
   const starForm = $('starForm');
@@ -119,6 +126,7 @@
 
     navItems.forEach(btn => btn.addEventListener('click', () => { setView(btn.dataset.view); sidebar.classList.remove('open'); }));
     manageCategoriesBtn.addEventListener('click', () => setView('categories'));
+    publishBtn.addEventListener('click', () => publierSurGitHub());
 
     $('openAddBtn').addEventListener('click', () => openEditor());
     $('emptyAddBtn').addEventListener('click', () => openEditor());
@@ -189,27 +197,30 @@
       return;
     } catch {
       // Version statique (GitHub Pages) : pas de serveur Python.
-      // 1. Ce que vous avez déjà modifié dans CE navigateur garde la priorité.
-      try {
-        if (localStorage.getItem(STORAGE_KEY) !== null) {
-          items = loadItemsLocal();
-          categories = normalizeCategories(loadCategoriesLocal());
-          stars = normalizeStars(loadStarsLocal());
-          return;
-        }
-      } catch {}
-      // 2. Sinon : la collection publiée avec la page (data.json).
+      // On compare les dates : la version la plus récente gagne.
+      //  - local  = ce que vous avez modifié dans CE navigateur
+      //  - publié = data.json (ce que « Publier sur GitHub » a envoyé)
+      let publie = null;
       try {
         const res = await fetch('data.json', { cache: 'no-store' });
-        if (res.ok) {
-          const data = await res.json();
-          items = Array.isArray(data.items) ? data.items.filter(Boolean).map(normalizeItem) : [];
-          categories = normalizeCategories(Array.isArray(data.categories) ? data.categories : []);
-          stars = normalizeStars(Array.isArray(data.stars) ? data.stars : []);
-          return;
-        }
+        if (res.ok) publie = await res.json();
       } catch {}
-      // 3. Dernier recours : local storage (ou page vide)
+      let localExiste = false;
+      try { localExiste = localStorage.getItem(STORAGE_KEY) !== null; } catch {}
+      const majLocale = Number(localStorage.getItem(PUBLISH_KEY) || 0);
+      const majPubliee = publie ? Number(publie.updatedAt || 0) : 0;
+      if (localExiste && majPubliee <= majLocale) {
+        items = loadItemsLocal();
+        categories = normalizeCategories(loadCategoriesLocal());
+        stars = normalizeStars(loadStarsLocal());
+        return;
+      }
+      if (publie) {
+        items = Array.isArray(publie.items) ? publie.items.filter(Boolean).map(normalizeItem) : [];
+        categories = normalizeCategories(Array.isArray(publie.categories) ? publie.categories : []);
+        stars = normalizeStars(Array.isArray(publie.stars) ? publie.stars : []);
+        return;
+      }
       items = loadItemsLocal();
       categories = normalizeCategories(loadCategoriesLocal());
       stars = normalizeStars(loadStarsLocal());
@@ -280,11 +291,65 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
       localStorage.setItem(CATEGORIES_KEY, JSON.stringify(categories));
       localStorage.setItem(STARS_KEY, JSON.stringify(stars));
+      localStorage.setItem(PUBLISH_KEY, String(Date.now()));
     }
   }
   function saveItems() { scheduleSave(); }
   function saveCategories() { scheduleSave(); }
   function saveStars() { scheduleSave(); }
+
+  // ---- Publication GitHub : PC → téléphone ----
+  function direStatut(msg, classe) {
+    publishStatus.hidden = !msg;
+    publishStatus.textContent = msg || '';
+    publishStatus.className = 'side-status' + (classe ? ' ' + classe : '');
+  }
+  function base64De(str) {
+    const octets = new TextEncoder().encode(str);
+    let binaire = '';
+    const bloc = 0x8000;
+    for (let i = 0; i < octets.length; i += bloc) binaire += String.fromCharCode.apply(null, octets.subarray(i, i + bloc));
+    return btoa(binaire);
+  }
+  async function publierSurGitHub() {
+    let jeton = '';
+    try { jeton = localStorage.getItem(TOKEN_KEY) || ''; } catch {}
+    const saisi = prompt(
+      'Collez votre jeton GitHub (Personal Access Token) pour publier votre collection.\n' +
+      'Il reste uniquement dans ce navigateur.\n\n' +
+      'Création : github.com/settings/tokens → Generate new token (classic) → cochez « repo »',
+      jeton
+    );
+    if (saisi === null) return;
+    jeton = saisi.trim();
+    if (!jeton) { direStatut('Jeton manquant : rien n’a été publié.', 'err'); return; }
+    try { localStorage.setItem(TOKEN_KEY, jeton); } catch {}
+    publishBtn.disabled = true;
+    direStatut('Publication en cours…');
+    try {
+      const payload = { items, categories, stars, updatedAt: Date.now() };
+      const contenu = base64De(JSON.stringify(payload));
+      const entetes = { Authorization: 'Bearer ' + jeton, Accept: 'application/vnd.github+json' };
+      const lecture = await fetch(`https://api.github.com/repos/${REPO}/contents/data.json`, { headers: entetes });
+      if (!lecture.ok) throw new Error('lecture du dépôt (erreur ' + lecture.status + ')');
+      const actuel = await lecture.json();
+      const ecriture = await fetch(`https://api.github.com/repos/${REPO}/contents/data.json`, {
+        method: 'PUT',
+        headers: { ...entetes, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: `Mise à jour de la collection (${items.length} vidéos)`, content: contenu, sha: actuel.sha }),
+      });
+      if (!ecriture.ok) {
+        const d = await ecriture.json().catch(() => ({}));
+        throw new Error('écriture (erreur ' + ecriture.status + ')' + (d && d.message ? ' : ' + d.message : ''));
+      }
+      try { localStorage.setItem(PUBLISH_KEY, String(payload.updatedAt)); } catch {}
+      direStatut(`✓ Publié : ${items.length} vidéos en ligne. Sur l’autre appareil, rechargez la page (comptez jusqu’à 10 min).`, 'ok');
+    } catch (e) {
+      direStatut('Échec : ' + (e && e.message ? e.message : e), 'err');
+    } finally {
+      publishBtn.disabled = false;
+    }
+  }
 
   // ---- Helpers ----
   function uid() { return window.crypto?.randomUUID ? crypto.randomUUID() : 'v_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10); }
