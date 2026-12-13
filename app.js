@@ -207,7 +207,16 @@
       } catch {}
       let localExiste = false;
       try { localExiste = localStorage.getItem(STORAGE_KEY) !== null; } catch {}
-      const majLocale = Number(localStorage.getItem(PUBLISH_KEY) || 0);
+      let majLocale = Number(localStorage.getItem(PUBLISH_KEY) || 0);
+      if (localExiste && !majLocale) {
+        // Première fois avec cette version : on date les modifications locales
+        // à la vidéo la plus récente, pour ne jamais les écraser par erreur.
+        try {
+          const loc = loadItemsLocal();
+          majLocale = loc.reduce((m, i) => Math.max(m, Number(i.createdAt) || 0), 0);
+          if (majLocale) localStorage.setItem(PUBLISH_KEY, String(majLocale));
+        } catch {}
+      }
       const majPubliee = publie ? Number(publie.updatedAt || 0) : 0;
       if (localExiste && majPubliee <= majLocale) {
         items = loadItemsLocal();
